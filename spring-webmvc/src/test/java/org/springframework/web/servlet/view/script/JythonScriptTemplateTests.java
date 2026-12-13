@@ -16,11 +16,15 @@
 
 package org.springframework.web.servlet.view.script;
 
+import java.io.File;
+import java.io.FileWriter;
 import java.util.HashMap;
 import java.util.Map;
 import javax.servlet.ServletContext;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import org.junit.Before;
 import org.junit.Test;
 import static org.mockito.Mockito.mock;
@@ -31,6 +35,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.test.MockHttpServletRequest;
 import org.springframework.mock.web.test.MockHttpServletResponse;
 import org.springframework.mock.web.test.MockServletContext;
+import org.springframework.util.FileCopyUtils;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
@@ -60,6 +65,26 @@ public class JythonScriptTemplateTests {
 		MockHttpServletResponse response = renderViewWithModel("org/springframework/web/servlet/view/script/jython/template.html", model);
 		assertEquals("<html><head><title>Layout example</title></head><body><p>This is the body</p></body></html>",
 				response.getContentAsString());
+	}
+
+	@Test  // CVE-2026-22737
+	public void renderTemplateOutsideResourceLoaderPath() throws Exception {
+		// A file outside of the default "classpath:" resource loader path,
+		// which the Jython render function would echo back verbatim
+		File file = File.createTempFile("script-template", ".html");
+		try {
+			FileCopyUtils.copy("<p>secret</p>", new FileWriter(file));
+			try {
+				renderViewWithModel(file.toURI().toString(), new HashMap<String, Object>());
+				fail("Should have thrown IllegalStateException");
+			}
+			catch (IllegalStateException ex) {
+				assertTrue(ex.getMessage().contains("not found"));
+			}
+		}
+		finally {
+			file.delete();
+		}
 	}
 
 	private MockHttpServletResponse renderViewWithModel(String viewUrl, Map<String, Object> model) throws Exception {
