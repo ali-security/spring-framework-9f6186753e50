@@ -16,12 +16,15 @@
 
 package org.springframework.beans;
 
+import java.security.ProtectionDomain;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 
 import org.junit.Test;
 
+import org.springframework.core.OverridingClassLoader;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.tests.sample.beans.TestBean;
 
 import static org.junit.Assert.*;
@@ -159,12 +162,60 @@ public class BeanWrapperTests extends AbstractPropertyAccessorTests {
 		BeanWrapper accessor = createAccessor(target);
 		accessor.setPropertyValue("name", "a");
 		accessor.setPropertyValue("spouse.name", "b");
+
 		assertEquals("a", target.getName());
 		assertEquals("b", target.getSpouse().getName());
 		assertEquals("a", accessor.getPropertyValue("name"));
 		assertEquals("b", accessor.getPropertyValue("spouse.name"));
 		assertEquals(String.class, accessor.getPropertyDescriptor("name").getPropertyType());
 		assertEquals(String.class, accessor.getPropertyDescriptor("spouse.name").getPropertyType());
+
+		assertFalse(accessor.isReadableProperty("class.package"));
+		assertFalse(accessor.isReadableProperty("class.module"));
+		assertFalse(accessor.isReadableProperty("class.classLoader"));
+		assertTrue(accessor.isReadableProperty("class.name"));
+		assertTrue(accessor.isReadableProperty("class.simpleName"));
+		assertEquals(TestBean.class.getName(), accessor.getPropertyValue("class.name"));
+		assertEquals(TestBean.class.getSimpleName(), accessor.getPropertyValue("class.simpleName"));
+		assertEquals(String.class, accessor.getPropertyDescriptor("class.name").getPropertyType());
+		assertEquals(String.class, accessor.getPropertyDescriptor("class.simpleName").getPropertyType());
+
+		accessor = createAccessor(new DefaultResourceLoader());
+
+		assertFalse(accessor.isReadableProperty("class.package"));
+		assertFalse(accessor.isReadableProperty("class.module"));
+		assertFalse(accessor.isReadableProperty("class.classLoader"));
+		assertTrue(accessor.isReadableProperty("classLoader"));
+		assertTrue(accessor.isWritableProperty("classLoader"));
+		OverridingClassLoader ocl = new OverridingClassLoader(getClass().getClassLoader());
+		accessor.setPropertyValue("classLoader", ocl);
+		assertSame(ocl, accessor.getPropertyValue("classLoader"));
+	}
+
+	@Test
+	public void readOnlyClassLoaderAndProtectionDomainPropertiesNotExposed() {
+		ClassLoaderHolder target = new ClassLoaderHolder();
+		BeanWrapper accessor = createAccessor(target);
+
+		assertTrue(accessor.isReadableProperty("name"));
+		assertFalse(accessor.isReadableProperty("classLoader"));
+		assertFalse(accessor.isReadableProperty("protectionDomain"));
+		assertFalse(accessor.isWritableProperty("classLoader.defaultAssertionStatus"));
+		assertFalse(accessor.isReadableProperty("protectionDomain.classLoader"));
+		try {
+			accessor.setPropertyValue("classLoader.defaultAssertionStatus", true);
+			fail("Should have thrown InvalidPropertyException for read-only ClassLoader property");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+		}
+		try {
+			accessor.setPropertyValue("class.module.classLoader.defaultAssertionStatus", true);
+			fail("Should have thrown InvalidPropertyException for Class.getModule() access");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+		}
 	}
 
 	@Test
@@ -314,6 +365,28 @@ public class BeanWrapperTests extends AbstractPropertyAccessorTests {
 
 		public Optional<TestBean> getObject() {
 			return Optional.ofNullable(this.value);
+		}
+	}
+
+
+	public static class ClassLoaderHolder {
+
+		private String name;
+
+		public String getName() {
+			return this.name;
+		}
+
+		public void setName(String name) {
+			this.name = name;
+		}
+
+		public ClassLoader getClassLoader() {
+			return getClass().getClassLoader();
+		}
+
+		public ProtectionDomain getProtectionDomain() {
+			return getClass().getProtectionDomain();
 		}
 	}
 
